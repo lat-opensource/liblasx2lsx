@@ -60,13 +60,16 @@ gcc -mlsx                           # 编译本库需要 -mlsx 支持 (LSX 128�
 
 ```bash
 make          # 编译全部用户态库：liblasx2lsx.so + 调试版 + 性能分析版
-make deb      # 打包用户态库 liblasx2lsx_1.0.0_loongarch64.deb
-make deb-dkms # 打包按需加载内核模块 liblasx2lsx-dkms_1.0.0_all.deb
+make deb      # 打包用户态库 liblasx2lsx_1.0.0+<YYYYMMDD>.git<gitshort>_loongarch64.deb
+make deb-dkms # 打包按需加载内核模块 liblasx2lsx-dkms_1.0.0+<YYYYMMDD>.git<gitshort>_all.deb
+make deb-version # 打印当前包版本（例：1.0.0+20261202.git58f93ea）
 make kmod     # 在目标 LoongArch 机器针对当前内核直接编译 kmod/lasx2lsx.ko
 make clean    # 清理编译产物
 make debug    # 仅调试版 (liblasx2lsx_dbg.so)
 make profile  # 性能分析版 (liblasx2lsx_profile.so)
 ```
+
+包版本形如 `1.0.0+20261202.git58f93ea`：`1.0.0` 之后是打包日期与 commit 短 hash（脏树追加 `.dirty`），`dpkg -l` 可见；安装的库文件名固定为 `liblasx2lsx.so.1.0.0`。
 
 LoongArch 主机使用 `gcc` 本地编译。
 
@@ -144,7 +147,7 @@ LIBLASX2LSX_INTERPRET=off LD_PRELOAD=./liblasx2lsx.so ./your_binary
 ```bash
 # 构建并安装 DKMS 包（自动针对当前内核编译并在启动时按需加载）
 make deb-dkms
-sudo dpkg -i liblasx2lsx-dkms_1.0.0_all.deb
+sudo dpkg -i liblasx2lsx-dkms_1.0.0+<YYYYMMDD>.git<gitshort>_all.deb
 
 # 此后直接运行包含 LASX 指令的任意程序，无需设置 LD_PRELOAD：
 ./your_lasx_binary

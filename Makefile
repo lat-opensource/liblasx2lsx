@@ -472,7 +472,20 @@ $(SRC_DIR)/lagoon.o: $(SRC_DIR)/lagoon.c $(HDRS)
 	$(CC) $(CFLAGS) -mlsx -MMD -c -o $@ $<
 
 # .deb packaging
-DEB_VERSION = 1.0.0
+#
+# Library file version: the installed shared object stays liblasx2lsx.so.1.0.0
+# whatever the package build is. This is the ONLY place "1.0.0" is written.
+LIB_VERSION = 1.0.0
+
+# Package version: shown by dpkg -l, used by the .deb names, control Version,
+# DKMS source dir and PACKAGE_VERSION: <LIB_VERSION>+<build date>.git<hash>[.dirty]
+# The date is the build (packaging) time, not the commit time; "gitnogit"
+# outside a git tree. Debian versions cannot contain '_', hence '+' and '.'.
+DEB_DATE   := $(shell date +%Y%m%d)
+GIT_HASH   := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo nogit)
+GIT_DIRTY  := $(shell test -n "$$(git status --porcelain --untracked-files=no 2>/dev/null)" && echo .dirty)
+DEB_VERSION ?= $(LIB_VERSION)+$(DEB_DATE).git$(GIT_HASH)$(GIT_DIRTY)
+
 ifeq ($(HOST_X86),1)
 DEB_ARCH = loongarch64
 else
@@ -486,12 +499,13 @@ DKMS_SRC_SUBDIR = usr/src/lasx2lsx-$(DEB_VERSION)
 deb: $(TARGET)
 	rm -rf debian/pkg
 	mkdir -p debian/pkg/DEBIAN debian/pkg/usr/lib debian/pkg/usr/include debian/pkg/usr/share/doc/$(TARGET:.so=)
-	cp $(TARGET) debian/pkg/usr/lib/$(TARGET).$(DEB_VERSION)
-	ln -sf $(TARGET).$(DEB_VERSION) debian/pkg/usr/lib/$(TARGET).1
+	cp $(TARGET) debian/pkg/usr/lib/$(TARGET).$(LIB_VERSION)
+	ln -sf $(TARGET).$(LIB_VERSION) debian/pkg/usr/lib/$(TARGET).1
 	ln -sf $(TARGET).1 debian/pkg/usr/lib/$(TARGET)
 	cp $(INCLUDE_DIR)/lasx_emu.h debian/pkg/usr/include/
 	cp debian/copyright debian/pkg/usr/share/doc/$(TARGET:.so=)/copyright
-	cp debian/changelog debian/pkg/usr/share/doc/$(TARGET:.so=)/changelog
+	sed '1s/([^)]*)/($(DEB_VERSION))/' debian/changelog \
+		> debian/pkg/usr/share/doc/$(TARGET:.so=)/changelog
 	gzip -9 -n debian/pkg/usr/share/doc/$(TARGET:.so=)/changelog
 	echo "Package: $(TARGET:.so=)" > debian/pkg/DEBIAN/control
 	echo "Version: $(DEB_VERSION)" >> debian/pkg/DEBIAN/control
@@ -525,7 +539,8 @@ deb-dkms: kmod-rt
 		debian/pkg-dkms/$(DKMS_SRC_SUBDIR)/
 	cp kmod/lasx2lsx.service debian/pkg-dkms/usr/lib/systemd/system/
 	cp debian/copyright debian/pkg-dkms/usr/share/doc/liblasx2lsx-dkms/copyright
-	cp debian/changelog debian/pkg-dkms/usr/share/doc/liblasx2lsx-dkms/changelog
+	sed '1s/([^)]*)/($(DEB_VERSION))/' debian/changelog \
+		> debian/pkg-dkms/usr/share/doc/liblasx2lsx-dkms/changelog
 	gzip -9 -n debian/pkg-dkms/usr/share/doc/liblasx2lsx-dkms/changelog
 	echo "Package: liblasx2lsx-dkms" > debian/pkg-dkms/DEBIAN/control
 	echo "Version: $(DEB_VERSION)" >> debian/pkg-dkms/DEBIAN/control
@@ -539,6 +554,10 @@ deb-dkms: kmod-rt
 	dpkg-deb --root-owner-group --build -Zxz debian/pkg-dkms $(DEB_DKMS_PKG)
 	rm -rf debian/pkg-dkms
 	@echo "Package: $(DEB_DKMS_PKG)"
+
+# Print the package version actually used for the .deb filenames/control field
+deb-version:
+	@echo $(DEB_VERSION)
 
 # Cross-compilation for LoongArch (use: make cross CROSS_COMPILE=loongarch64-unknown-linux-gnu-)
 cross: CC = $(CROSS_COMPILE)gcc
@@ -741,4 +760,4 @@ coverage: clean-coverage
 	@echo "=== Generating coverage report ==="
 	$(MAKE) coverage-report
 
-.PHONY: all release debug profile cross clean clean-all deb deb-dkms kmod-rt kmod kmod-tests test test-native test-loop test-block build-random-tests test-single test-single-native test-random-compare test-boundary test-verbose verify-coverage gen_boundary boundary-data unittest-loop test-usedef-batch coverage clean-coverage coverage-report
+.PHONY: all release debug profile cross clean clean-all deb deb-dkms deb-version kmod-rt kmod kmod-tests test test-native test-loop test-block build-random-tests test-single test-single-native test-random-compare test-boundary test-verbose verify-coverage gen_boundary boundary-data unittest-loop test-usedef-batch coverage clean-coverage coverage-report

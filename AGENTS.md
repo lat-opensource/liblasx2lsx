@@ -1077,7 +1077,8 @@ kmod/
 
 ```bash
 make kmod-rt      # 构建独立 PIE 运行时镜像 (kmod/lasx_rt.bin + kmod/lasx_rt_meta.h)
-make deb-dkms     # 生成 liblasx2lsx-dkms_1.0.0_all.deb（可在 x86_64 交叉构建或在 LoongArch 本地构建）
+make deb-dkms     # 生成 liblasx2lsx-dkms_1.0.0+<YYYYMMDD>.git<gitshort>_all.deb（可在 x86_64 交叉构建或在 LoongArch 本地构建）
+make deb-version  # 打印当前包版本（1.0.0+<打包日期>.git<commit短hash>[.dirty]）
 make kmod         # 在 LoongArch 目标机针对当前内核构建 kmod/lasx2lsx.ko
 make kmod-tests   # 构建 kmod/tests/ 下的按需模拟验证测试集
 
