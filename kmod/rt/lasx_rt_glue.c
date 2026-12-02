@@ -202,18 +202,35 @@ double sqrt(double x)
     return r;
 }
 
+/* Raw FCSR0 access: old-world binutils lacks the movfcsr2gr / movgr2fcsr
+ * mnemonics, so the encodings from ../lasx_kproto.h (INSN_*) are emitted as
+ * raw words. $t0 is pinned via a register variable so the compiler tracks
+ * its use. */
+#define RT_INSN_STR_(x) #x
+#define RT_INSN_STR(x) RT_INSN_STR_(x)
+
+static inline unsigned int rt_get_fcsr0(void)
+{
+    register unsigned long t0 __asm__("$t0");
+    __asm__ volatile(".word " RT_INSN_STR(INSN_MOVFCSR2GR_FCSR0_T0) : "=r"(t0));
+    return (unsigned int)t0;
+}
+
+static inline void rt_set_fcsr0(unsigned int fcsr)
+{
+    register unsigned long t0 __asm__("$t0") = fcsr;
+    __asm__ volatile(".word " RT_INSN_STR(INSN_MOVGR2FCSR_FCSR0_T0) : : "r"(t0));
+}
+
 int fegetenv(fenv_t* envp)
 {
-    unsigned int fcsr;
-    __asm__ volatile("movfcsr2gr %0, $fcsr0" : "=r"(fcsr));
-    envp->__fp_control_register = fcsr;
+    envp->__fp_control_register = rt_get_fcsr0();
     return 0;
 }
 
 int fesetenv(const fenv_t* envp)
 {
-    unsigned int fcsr = (envp == FE_DFL_ENV) ? 0U : envp->__fp_control_register;
-    __asm__ volatile("movgr2fcsr $fcsr0, %0" : : "r"(fcsr));
+    rt_set_fcsr0((envp == FE_DFL_ENV) ? 0U : envp->__fp_control_register);
     return 0;
 }
 
@@ -221,10 +238,8 @@ int fesetround(int round_mode)
 {
     if (round_mode & ~0x300)
         return -1;
-    unsigned int fcsr;
-    __asm__ volatile("movfcsr2gr %0, $fcsr0" : "=r"(fcsr));
-    fcsr = (fcsr & ~0x300U) | (unsigned int)round_mode;
-    __asm__ volatile("movgr2fcsr $fcsr0, %0" : : "r"(fcsr));
+    unsigned int fcsr = rt_get_fcsr0();
+    rt_set_fcsr0((fcsr & ~0x300U) | (unsigned int)round_mode);
     return 0;
 }
 
@@ -267,6 +282,30 @@ void* memmove(void* dst, const void* src, size_t n)
         }
     }
     return dst;
+}
+
+/* Compiler-generated _chk variants (e.g. gcc-14 rewrites memset of a VLA into
+ * __memset_chk). The root cause is the host default _FORTIFY_SOURCE=3, which
+ * the Makefile disables with -U_FORTIFY_SOURCE; these helpers are kept as a
+ * fallback for hosts that inject fortify flags anyway. This freestanding blob
+ * has no fortify machinery, so delegate to the unchecked primitives, keeping
+ * the original unchecked semantics. */
+void* __memset_chk(void* s, int c, size_t n, size_t dst_len)
+{
+    (void)dst_len;
+    return memset(s, c, n);
+}
+
+void* __memcpy_chk(void* dst, const void* src, size_t n, size_t dst_len)
+{
+    (void)dst_len;
+    return memcpy(dst, src, n);
+}
+
+void* __memmove_chk(void* dst, const void* src, size_t n, size_t dst_len)
+{
+    (void)dst_len;
+    return memmove(dst, src, n);
 }
 
 int memcmp(const void* s1, const void* s2, size_t n)

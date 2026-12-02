@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only OR MIT */
+#define __ASSEMBLY__
+#include "../lasx_kproto.h"
 /* No libc/TLS: exercise all GPRs (including tp/t0/t1/u0) across first-use
  * LASX and LBT exceptions. Run with and without the module's comm filter. */
+
     .text
     .globl _start
 _start:
@@ -35,7 +38,7 @@ _start:
     xvldi $xr0, 0
     check_regs
     fill_regs
-    movgr2scr $scr0, $r0
+    .word INSN_MOVGR2SCR0_R0 /* movgr2scr $scr0, $r0 */
     check_regs
     ori $r4, $r0, 0
     b exit

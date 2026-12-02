@@ -16,9 +16,12 @@ PYTHON3 ?= python3
 LIB_ROOT := ../..
 BUILD_DIR := build
 
+# -U_FORTIFY_SOURCE: hosts such as Ubuntu gcc default to _FORTIFY_SOURCE=3,
+# which rewrites memset(VLA,...) into __memset_chk in this freestanding blob.
 CFLAGS := -Wall -O2 -fPIE -fno-plt -fno-stack-protector -fno-ident \
           -fno-tree-loop-distribute-patterns \
           -ffunction-sections -fdata-sections \
+          -U_FORTIFY_SOURCE \
           $(WORLD_CFLAGS) \
           -Wno-strict-aliasing -Wno-aggressive-loop-optimizations \
           -mlsx -mno-lasx \
@@ -26,9 +29,14 @@ CFLAGS := -Wall -O2 -fPIE -fno-plt -fno-stack-protector -fno-ident \
 
 ASFLAGS := -fPIE -mlsx -mno-lasx -I..
 
+# --no-warn-rwx-segments needs binutils >= 2.39; probe by trial link so
+# old-world ld (2.31) still links too
+LD_NO_WARN_RWX := $(shell $(CC) -Wl,--no-warn-rwx-segments -nostdlib -o /dev/null -xc /dev/null >/dev/null 2>&1 \
+                   && echo -Wl,--no-warn-rwx-segments)
+
 LDFLAGS := -nostdlib -pie -Wl,-T,lasx_rt.lds -Wl,--gc-sections \
            -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--build-id=none \
-           -Wl,--no-warn-rwx-segments \
+           $(LD_NO_WARN_RWX) \
            -Wl,--wrap=la_addi_d -Wl,--wrap=mmap -Wl,--wrap=mprotect
 
 EMU_SRCS := \

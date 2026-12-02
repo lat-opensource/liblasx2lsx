@@ -16,7 +16,7 @@ all: $(TARGETS)
 test_lasx_raw_ri: test_lasx_raw_ri.c
 	$(CC) $(CFLAGS) -fno-tree-vectorize -nostdlib -fno-stack-protector -static -fno-pie -no-pie -o $@ $<
 
-test_lasx_regs: test_lasx_regs.S
+test_lasx_regs: test_lasx_regs.S ../lasx_kproto.h
 	$(CC) $(CFLAGS) -nostdlib -static -fno-pie -no-pie -o $@ $<
 
 test_lasx_suite: test_lasx_suite.c ../lasx_kproto.h
