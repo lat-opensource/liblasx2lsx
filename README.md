@@ -60,13 +60,34 @@ gcc -mlsx                           # 编译本库需要 -mlsx 支持 (LSX 128�
 
 ```bash
 make          # 编译全部用户态库：liblasx2lsx.so + 调试版 + 性能分析版
-make deb      # 打包用户态库 liblasx2lsx_1.0.0_loongarch64.deb
-make deb-dkms # 打包按需加载内核模块 liblasx2lsx-dkms_1.0.0_all.deb
+make deb      # 打包用户态库 liblasx2lsx_1.0.0+<YYYYMMDD>.git<gitshort>_<架构>.deb
+make deb-dkms # 打包按需加载内核模块 liblasx2lsx-dkms_1.0.0+<YYYYMMDD>.git<gitshort>_<架构>.deb
+make deb-version # 打印当前包版本（例：1.0.0+20261202.git58f93ea）
 make kmod     # 在目标 LoongArch 机器针对当前内核直接编译 kmod/lasx2lsx.ko
+make deb-new  # 新世界包（loong64，交叉）
+make deb-old  # 旧世界包（loongarch64，交叉，首次自动下载 loongnix gcc8）
+make deb-dkms-new / deb-dkms-old  # 同上的 dkms 包
 make clean    # 清理编译产物
 make debug    # 仅调试版 (liblasx2lsx_dbg.so)
 make profile  # 性能分析版 (liblasx2lsx_profile.so)
 ```
+
+包版本形如 `1.0.0+20261202.git58f93ea`：`1.0.0` 之后是打包日期与 commit 短 hash（脏树追加 `.dirty`），`dpkg -l` 可见；安装的库文件名固定为 `liblasx2lsx.so.1.0.0`。
+
+### 新旧世界构建
+
+龙芯存在新旧两个 ABI 世界，判断看 ELF `e_flags`（`uname -m` 两世界相同，不可用）。
+`make` / `make deb` / `make deb-dkms` 默认就用**当前机器**的编译器；要交叉构建另一个
+世界请用显式目标（每个目标内部先 `make clean`，不会混产物）：
+
+```bash
+make deb-new  / make deb-dkms-new   # 新世界：产物 *_loong64.deb
+make deb-old  / make deb-dkms-old   # 旧世界：产物 *_loongarch64.deb（首次自动下载 loongnix gcc8）
+```
+
+切换世界时先 `make clean`（交叉目标已自带 clean）；直接改 `CC/AS/WORLD_CFLAGS` 可手动覆盖。
+
+`liblasx2lsx-dkms` 包内带 `world` 标记，安装时 postinst 会核对，装错世界直接拒装。
 
 LoongArch 主机使用 `gcc` 本地编译。
 
@@ -144,7 +165,7 @@ LIBLASX2LSX_INTERPRET=off LD_PRELOAD=./liblasx2lsx.so ./your_binary
 ```bash
 # 构建并安装 DKMS 包（自动针对当前内核编译并在启动时按需加载）
 make deb-dkms
-sudo dpkg -i liblasx2lsx-dkms_1.0.0_all.deb
+sudo dpkg -i liblasx2lsx-dkms_1.0.0+<YYYYMMDD>.git<gitshort>_all.deb
 
 # 此后直接运行包含 LASX 指令的任意程序，无需设置 LD_PRELOAD：
 ./your_lasx_binary

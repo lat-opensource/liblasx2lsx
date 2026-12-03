@@ -4,6 +4,9 @@
 *.a
 *.d
 
+# Downloaded cross toolchain (tools/fetch_gcc8.sh)
+.toolchain/
+
 # Test binaries
 test_*
 !tests/test_*.c

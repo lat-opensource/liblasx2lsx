@@ -5,6 +5,8 @@ Maintainer: liblasx2lsx contributors
 Build-Depends: gcc (>= 8.3), binutils
 
 Package: liblasx2lsx
+# 源元信息：真实 .deb 的 Architecture 由构建目标决定（deb-new -> loong64,
+# deb-old -> loongarch64），见 README「新旧世界构建」。
 Architecture: loongarch64
 Depends: libc6 (>= 2.28)
 Description: LASX instruction emulation library
@@ -22,7 +24,9 @@ Description: LASX instruction emulation library
 
 Package: liblasx2lsx-dkms
 Section: kernel
-Architecture: all
+# 真实 Architecture 由构建目标决定（deb-dkms-new -> loong64, deb-dkms-old ->
+# loongarch64）：包内 lasx_rt.bin 世界绑定，安装期 postinst 核对。
+Architecture: loongarch64
 Depends: dkms (>= 2.1.0.0)
 Description: On-demand LD_PRELOAD-free LASX emulation kernel module (DKMS)
  Kernel-assisted on-demand LASX-to-LSX binary translation module

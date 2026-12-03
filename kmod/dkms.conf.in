@@ -3,5 +3,7 @@ PACKAGE_VERSION="@PACKAGE_VERSION@"
 BUILT_MODULE_NAME[0]="lasx2lsx"
 DEST_MODULE_LOCATION[0]="/updates/dkms"
 AUTOINSTALL="yes"
-BUILD_EXCLUSIVE_ARCH="^loongarch64$"
+# 仅龙芯平台；dkms 编译阶段不做世界判断（只重编 .ko），
+# 世界由包架构与包内 world 标记绑定，安装期由 postinst 核对。
+BUILD_EXCLUSIVE_ARCH="^(loong64|loongarch64)$"
 MAKE[0]="unset ARCH; make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build modules"

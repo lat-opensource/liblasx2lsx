@@ -92,16 +92,24 @@ random_test/          # 随机测试框架
 ```bash
 make all          # 编译全部：liblasx2lsx.so + 测试 + 调试版
 make              # 等同于 make all
-make cross        # 交叉编译为 LoongArch（设置 CROSS_COMPILE 前缀）
+make deb          # 用本机编译器打用户态包
+make deb-dkms     # 用本机编译器打 dkms 包
+make deb-new      # 交叉打新世界包（产物 *_loong64.deb）
+make deb-old      # 交叉打旧世界包（产物 *_loongarch64.deb，首次自动下载 loongnix gcc8）
+make deb-dkms-new / deb-dkms-old  # 同样两个世界的 dkms 包
+make cross        # 【已弃用】老式交叉入口，改用 deb-new/deb-old
 make clean        # 清理编译产物
 ```
 
-**自动行为：**
-- x86_64 主机：自动使用 loongarch64-unknown-linux-gnu-gcc 交叉编译
-- LoongArch 主机：默认使用 gcc 本地编译
+**新旧世界（详见 README「新旧世界构建」）：**
+- 默认目标（`make`/`make deb`/`make deb-dkms`）用当前机器的编译器；LoongArch 本机由 `/bin/sh` 的 ELF `e_flags` 判世界（只用于决定 `-DCONFIG_LOONGARCH_NEW_WORLD`/`-mfrecipe`），amd64 默认交叉新世界
+- 交叉目标 `deb-new`/`deb-old`/`deb-dkms-new`/`deb-dkms-old` 内部先 `make clean`，天然不混世界；包架构名 new → `loong64`，old → `loongarch64`
+- dkms 不在编译阶段判世界：包内带 `world` 标记，安装期 postinst 核对，装错世界直接拒装（dpkg 架构门控在 Kylin V10 拒装、Kylin V11 别名归一放行，以 postinst 为准）
+- 坑：`uname -m` 在新旧世界都返回 `loongarch64`，**不能用它判断世界**，只能看 ELF `e_flags` bit6
 
 **关键编译标志：**
-- `-DCONFIG_LOONGARCH_NEW_WORLD` - 新版内核（x86_64交叉编译默认启用，LoongArch 本地自动检测）
+- `-DCONFIG_LOONGARCH_NEW_WORLD` - 新世界宏（默认目标由本机世界决定，`-old` 目标不注入）
+- `-mfrecipe` - 仅新世界（gcc8 不支持）
 
 ## 使用方法
 
@@ -1077,7 +1085,8 @@ kmod/
 
 ```bash
 make kmod-rt      # 构建独立 PIE 运行时镜像 (kmod/lasx_rt.bin + kmod/lasx_rt_meta.h)
-make deb-dkms     # 生成 liblasx2lsx-dkms_1.0.0_all.deb（可在 x86_64 交叉构建或在 LoongArch 本地构建）
+make deb-dkms     # 生成 liblasx2lsx-dkms_1.0.0+<YYYYMMDD>.git<gitshort>_all.deb（可在 x86_64 交叉构建或在 LoongArch 本地构建）
+make deb-version  # 打印当前包版本（1.0.0+<打包日期>.git<commit短hash>[.dirty]）
 make kmod         # 在 LoongArch 目标机针对当前内核构建 kmod/lasx2lsx.ko
 make kmod-tests   # 构建 kmod/tests/ 下的按需模拟验证测试集
 
