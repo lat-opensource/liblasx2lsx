@@ -74,6 +74,12 @@ make profile  # 性能分析版 (liblasx2lsx_profile.so)
 
 包版本形如 `1.0.0+20261202.git58f93ea`：`1.0.0` 之后是打包日期与 commit 短 hash（脏树追加 `.dirty`），`dpkg -l` 可见；安装的库文件名固定为 `liblasx2lsx.so.1.0.0`。
 
+### CI 自动打包
+
+`.github/workflows/build-dkms-deb.yml` 在 `debian:trixie` 容器内自动产出两个 dkms 包（推 `v*` tag 或手动 `workflow_dispatch` 触发）：
+- 产物 `liblasx2lsx-dkms_*_loong64.deb`（新世界）与 `liblasx2lsx-dkms_*_loongarch64.deb`（旧世界），始终上传 artifact，打 tag 时同时附到同名 Release
+- 交叉编译器版本不固定：由 `tools/cross_toolchain.sh` 探测（`gcc`/`as` 取本机最高可用版本，CI 用 `apt` 模式按 gcc-15→14→13 探测安装），`gcc-14-...` 仅作回落
+
 ### 新旧世界构建
 
 龙芯存在新旧两个 ABI 世界，判断看 ELF `e_flags`（`uname -m` 两世界相同，不可用）。
@@ -86,6 +92,7 @@ make deb-old  / make deb-dkms-old   # 旧世界：产物 *_loongarch64.deb（首
 ```
 
 切换世界时先 `make clean`（交叉目标已自带 clean）；直接改 `CC/AS/WORLD_CFLAGS` 可手动覆盖。
+新世界交叉编译器由 `tools/cross_toolchain.sh` 探测（取本机最高可用版本，找不到才回落 `loongarch64-linux-gnu-gcc-14`），可用 `make NEW_CC=... deb-new` 覆盖。
 
 `liblasx2lsx-dkms` 包内带 `world` 标记，安装时 postinst 会核对，装错世界直接拒装。
 

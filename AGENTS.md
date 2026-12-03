@@ -106,6 +106,8 @@ make clean        # 清理编译产物
 - 交叉目标 `deb-new`/`deb-old`/`deb-dkms-new`/`deb-dkms-old` 内部先 `make clean`，天然不混世界；包架构名 new → `loong64`，old → `loongarch64`
 - dkms 不在编译阶段判世界：包内带 `world` 标记，安装期 postinst 核对，装错世界直接拒装（dpkg 架构门控在 Kylin V10 拒装、Kylin V11 别名归一放行，以 postinst 为准）
 - 坑：`uname -m` 在新旧世界都返回 `loongarch64`，**不能用它判断世界**，只能看 ELF `e_flags` bit6
+- 新世界交叉 gcc 版本不写死：`tools/cross_toolchain.sh` 探测（`gcc`/`as` 取本机最高可用版本，`apt` 模式按 gcc-15→14→13 探测安装），`gcc-14-...` 仅作回落
+- CI：`.github/workflows/build-dkms-deb.yml`，`build` 与 `release` 两个 job 都跑在 `debian:trixie` 容器内（不与宿主混用），产出两个 dkms deb，上传 artifact，打 `v*` tag 时附到 Release
 
 **关键编译标志：**
 - `-DCONFIG_LOONGARCH_NEW_WORLD` - 新世界宏（默认目标由本机世界决定，`-old` 目标不注入）

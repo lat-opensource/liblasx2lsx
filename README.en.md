@@ -74,6 +74,12 @@ make profile  # Profile build (liblasx2lsx_profile.so)
 
 The package version looks like `1.0.0+20261202.git58f93ea`: the build date and the commit short hash follow `1.0.0` (with `.dirty` for a modified tree) and are visible in `dpkg -l`. The installed library keeps the fixed name `liblasx2lsx.so.1.0.0`.
 
+### CI Builds
+
+`.github/workflows/build-dkms-deb.yml` builds both DKMS packages inside a `debian:trixie` container (triggered by a `v*` tag push or `workflow_dispatch`):
+- Artifacts are `liblasx2lsx-dkms_*_loong64.deb` (new world) and `liblasx2lsx-dkms_*_loongarch64.deb` (old world); they are always uploaded as artifacts and additionally attached to the matching GitHub Release on a tag.
+- The cross GCC version is not pinned: `tools/cross_toolchain.sh` probes it (its `gcc`/`as` modes pick the newest installed one, CI's `apt` mode probes gcc-15 → 14 → 13), with `gcc-14-...` only as a fallback.
+
 ### Old/New World Builds
 
 LoongArch has two ABI worlds, distinguished only by the ELF `e_flags` (`uname -m`
@@ -88,6 +94,10 @@ make deb-old  / make deb-dkms-old   # old world: *_loongarch64.deb (fetches loon
 
 The `liblasx2lsx-dkms` package ships a `world` marker and its postinst refuses to
 install when the world does not match the machine.
+
+The new-world cross compiler is picked by `tools/cross_toolchain.sh` (newest
+installed version, falling back to `loongarch64-linux-gnu-gcc-14`); override with
+`make NEW_CC=... deb-new`.
 
 LoongArch hosts use native `gcc`.
 
