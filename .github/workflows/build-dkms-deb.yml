@@ -1,0 +1,92 @@
+name: build-dkms-deb
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write          # 打 tag 时创建/更新 Release
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04          # GitHub 只有 Ubuntu 宿主；编译全在容器内
+    container: debian:trixie
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { world: new, arch: loong64 }
+          - { world: old, arch: loongarch64 }
+    steps:
+      - name: 安装构建依赖（Debian）
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git make curl xz-utils ca-certificates python3
+      - uses: actions/checkout@v4
+      - name: 允许容器内 root 访问工作区 git（否则包版本会变成 gitnogit）
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: 缓存旧世界 gcc8 工具链包（34MB，loongnix 偶发断流）
+        if: matrix.world == 'old'
+        uses: actions/cache@v4
+        with:
+          path: .toolchain/dl
+          key: gcc8-${{ hashFiles('tools/fetch_gcc8.sh') }}
+      - name: 探测并安装新世界交叉工具链（版本不固定）
+        if: matrix.world == 'new'
+        run: |
+          tools/cross_toolchain.sh apt          # gcc-15 → 14 → 13 依次探测并安装
+          "$(tools/cross_toolchain.sh gcc)" --version | head -1
+          "$(tools/cross_toolchain.sh as)" --version | head -1
+      - name: 构建 dkms deb（${{ matrix.world }} 世界）
+        run: make deb-dkms-${{ matrix.world }}
+      - name: 校验产物
+        run: |
+          set -eu
+          deb=$(ls liblasx2lsx-dkms_*_${{ matrix.arch }}.deb)
+          arch=$(dpkg-deb --ctrl-tarfile "$deb" | tar xO ./control \
+                 | sed -n 's/^Architecture: *//p' | tr -d '\r')
+          world=$(dpkg-deb --fsys-tarfile "$deb" | tar xO --wildcards './usr/src/*/world')
+          flags=$(od -An -tx1 -j48 -N1 kmod/rt/build/lasx_rt.elf | tr -d ' \n')
+          test "$arch" = "${{ matrix.arch }}"
+          test "$world" = "${{ matrix.world }}"
+          test "$flags" = "${{ matrix.world == 'new' && '43' || '03' }}"
+          echo "$(basename "$deb"): arch=$arch world=$world e_flags=0x$flags"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dkms-${{ matrix.arch }}
+          path: liblasx2lsx-dkms_*_${{ matrix.arch }}.deb
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    container: debian:trixie      # 与 build 同一环境，宿主不参与
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    timeout-minutes: 15
+    steps:
+      - name: 安装 gh 与 git（Debian 源；gh 必须依赖 git，否则报 unable to find git executable）
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends gh git ca-certificates
+      - uses: actions/checkout@v4        # gh 靠工作区 git remote 推断仓库，不 checkout 会报 not a git repository
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: 附到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" dist/*.deb --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" dist/*.deb --verify-tag \
+              --title "$GITHUB_REF_NAME" \
+              --notes "LASX 模拟 dkms 包：新世界 loong64 / 旧世界 loongarch64"
+          fi

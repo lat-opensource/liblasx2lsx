@@ -1,28 +1,58 @@
-# Always build LoongArch binaries by default
-# On x86_64 host use cross-compile with new world config
-# On native LoongArch build natively, auto-detect ABI world
+# ---------------------------------------------------------------------------
+# 默认目标使用本机编译器：LoongArch 机器用本机 gcc（世界由 /bin/sh 的 ELF
+# e_flags 判定，仅用来决定是否加 -DCONFIG_LOONGARCH_NEW_WORLD/-mfrecipe）；
+# amd64 机器默认交叉新世界。要构建另一个世界请用显式交叉目标：
+#   make deb-new / deb-old / deb-dkms-new / deb-dkms-old
+#   new -> deb 架构 loong64      old -> deb 架构 loongarch64
+# 注意：uname -m 在新旧世界都返回 loongarch64，不能用来判断世界。
+# ---------------------------------------------------------------------------
+# 新世界交叉编译器由 tools/cross_toolchain.sh 探测（取本机最高可用版本），不写死版本号：
+#   gcc/as 模式从高到低找 loongarch64-linux-gnu-gcc-<N>（N∈[13,20]），取不到才回落 gcc-14
+NEW_GCC        := $(shell tools/cross_toolchain.sh gcc 2>/dev/null)
+NEW_AS_BIN     := $(shell tools/cross_toolchain.sh as 2>/dev/null)
+NEW_CC_FALLBACK := loongarch64-linux-gnu-gcc-14
+NEW_AS_FALLBACK := loongarch64-linux-gnu-as
+
 ifeq ($(shell uname -m),x86_64)
-# Force cross-compile on x86 - never build native
-CC = loongarch64-unknown-linux-gnu-gcc
-AS = loongarch64-unknown-linux-gnu-as
-CFLAGS = -Wall -fPIC -O2 -ffunction-sections -fdata-sections -DCONFIG_LOONGARCH_NEW_WORLD -DFRECIPE -Wno-strict-aliasing -Wno-aggressive-loop-optimizations -Wno-array-bounds -mlsx -mfrecipe -ftls-model=initial-exec -Isrc/include
-DBG_CFLAGS = -Wall -fPIC -O0 -g -ffunction-sections -fdata-sections -DCONFIG_LOONGARCH_NEW_WORLD -DFRECIPE -Wno-strict-aliasing -Wno-aggressive-loop-optimizations -Wno-array-bounds -mlsx -mfrecipe -ftls-model=initial-exec -Isrc/include
+  DEFAULT_CC      := $(or $(NEW_GCC),$(NEW_CC_FALLBACK))
+  DEFAULT_AS      := $(or $(NEW_AS_BIN),$(NEW_AS_FALLBACK))
+  DEFAULT_WCFLAGS := -DCONFIG_LOONGARCH_NEW_WORLD -DFRECIPE -mfrecipe -Wno-array-bounds
+  DEB_ARCH        ?= loong64
+  HOST_X86        := 1
+else
+  # 本机世界：/bin/sh 的 ELF e_flags bit6（0x43 新世界 / 0x03 旧世界）
+  NATIVE_NEW := $(shell \
+      b=$$(od -An -tx1 -j48 -N1 /bin/sh 2>/dev/null | tr -d ' \n'); \
+      [ -n "$$b" ] && [ $$((0x$$b & 0x40)) -ne 0 ] && echo 1)
+  DEFAULT_CC      := gcc
+  DEFAULT_AS      := as
+  DEFAULT_WCFLAGS := $(if $(NATIVE_NEW),-DCONFIG_LOONGARCH_NEW_WORLD -DFRECIPE -mfrecipe -Wno-array-bounds)
+  DEB_ARCH        ?= $(shell dpkg --print-architecture 2>/dev/null)
+  HOST_X86        := $(if $(filter loongarch64,$(shell uname -m)),0,1)
+endif
+# 用 ?= 时 GNU make 内建的 cc/as 默认值会挡住赋值，这里用普通赋值：
+# 命令行传入的 CC= / AS= / WORLD_CFLAGS= 依旧优先。
+CC = $(DEFAULT_CC)
+AS = $(DEFAULT_AS)
+WORLD_CFLAGS = $(DEFAULT_WCFLAGS)
+
+# 交叉工具链（只有 -new/-old 目标使用；旧世界 gcc8 缺失时按需下载）
+# 新世界编译器同样走探测，命令行 make NEW_CC=... 仍可覆盖
+NEW_CC  ?= $(or $(NEW_GCC),$(NEW_CC_FALLBACK))
+NEW_AS  ?= $(or $(NEW_AS_BIN),$(NEW_AS_FALLBACK))
+GCC8_DIR ?= $(CURDIR)/.toolchain/gcc8-loongarch64
+GCC8_CC  := $(GCC8_DIR)/bin/loongarch64-linux-gnu-gcc
+GCC8_AS  := $(GCC8_DIR)/bin/loongarch64-linux-gnu-as
+NEW_WCFLAGS := -DCONFIG_LOONGARCH_NEW_WORLD -DFRECIPE -mfrecipe -Wno-array-bounds
+
+$(GCC8_CC):
+	tools/fetch_gcc8.sh "$(GCC8_DIR)"
+
+CFLAGS = -Wall -fPIC -O2 -ffunction-sections -fdata-sections $(WORLD_CFLAGS) -Wno-strict-aliasing -Wno-aggressive-loop-optimizations -mlsx -ftls-model=initial-exec -Isrc/include
+DBG_CFLAGS = -Wall -fPIC -O0 -g -ffunction-sections -fdata-sections $(WORLD_CFLAGS) -Wno-strict-aliasing -Wno-aggressive-loop-optimizations -mlsx -ftls-model=initial-exec -Isrc/include
 QEMU = qemu-loongarch64-static
 QEMU_CPU = -cpu la464,lasx=off
-HOST_X86 = 1
-else
-# Default native build on LoongArch
-CC ?= gcc
-CFLAGS ?= -Wall -fPIC -O2 -ffunction-sections -fdata-sections -Wno-strict-aliasing -Wno-aggressive-loop-optimizations -mlsx -ftls-model=initial-exec -Isrc/include
-DBG_CFLAGS ?= -Wall -fPIC -O0 -g -ffunction-sections -fdata-sections -Wno-strict-aliasing -Wno-aggressive-loop-optimizations -mlsx -ftls-model=initial-exec -Isrc/include
-HOST_X86 = 0
-
-# Detect ABI world on native LoongArch via ELF interpreter
-ifeq ($(shell readelf -l /bin/sh 2>/dev/null | grep -q 'ld-linux-loongarch-lp64d.so.1' && echo new || echo old),new)
-    CFLAGS += -DCONFIG_LOONGARCH_NEW_WORLD -DFRECIPE -mfrecipe -Wno-array-bounds
-    DBG_CFLAGS += -DCONFIG_LOONGARCH_NEW_WORLD -DFRECIPE -mfrecipe -Wno-array-bounds
-endif
-endif
+# 1 = run test binaries through qemu (host is not LoongArch, set above)
 
 LDFLAGS = -shared -Wl,--gc-sections -lm -ldl
 
@@ -472,26 +502,39 @@ $(SRC_DIR)/lagoon.o: $(SRC_DIR)/lagoon.c $(HDRS)
 	$(CC) $(CFLAGS) -mlsx -MMD -c -o $@ $<
 
 # .deb packaging
-DEB_VERSION = 1.0.0
-ifeq ($(HOST_X86),1)
-DEB_ARCH = loongarch64
-else
-DEB_ARCH = $(shell dpkg --print-architecture 2>/dev/null || uname -m)
-endif
+#
+# Library file version: the installed shared object stays liblasx2lsx.so.1.0.0
+# whatever the package build is. This is the ONLY place "1.0.0" is written.
+LIB_VERSION = 1.0.0
+
+# Package version: shown by dpkg -l, used by the .deb names, control Version,
+# DKMS source dir and PACKAGE_VERSION: <LIB_VERSION>+<build date>.git<hash>[.dirty]
+# The date is the build (packaging) time, not the commit time; "gitnogit"
+# outside a git tree. Debian versions cannot contain '_', hence '+' and '.'.
+DEB_DATE   := $(shell date +%Y%m%d)
+GIT_HASH   := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo nogit)
+GIT_DIRTY  := $(shell test -n "$$(git status --porcelain --untracked-files=no 2>/dev/null)" && echo .dirty)
+DEB_VERSION ?= $(LIB_VERSION)+$(DEB_DATE).git$(GIT_HASH)$(GIT_DIRTY)
+
+# deb Architecture: new world -> loong64, old world -> loongarch64
+# （默认值见文件开头；-new/-old 目标里显式指定）
 
 DEB_PKG = $(CURDIR)/liblasx2lsx_$(DEB_VERSION)_$(DEB_ARCH).deb
-DEB_DKMS_PKG = $(CURDIR)/liblasx2lsx-dkms_$(DEB_VERSION)_all.deb
+# dkms 包也按世界取架构名（不再 all）：包内 lasx_rt.bin 与 world 标记绑定世界，
+# 安装期由 postinst 核对；dkms 编译阶段不做任何世界判断
+DEB_DKMS_PKG = $(CURDIR)/liblasx2lsx-dkms_$(DEB_VERSION)_$(DEB_ARCH).deb
 DKMS_SRC_SUBDIR = usr/src/lasx2lsx-$(DEB_VERSION)
 
 deb: $(TARGET)
 	rm -rf debian/pkg
 	mkdir -p debian/pkg/DEBIAN debian/pkg/usr/lib debian/pkg/usr/include debian/pkg/usr/share/doc/$(TARGET:.so=)
-	cp $(TARGET) debian/pkg/usr/lib/$(TARGET).$(DEB_VERSION)
-	ln -sf $(TARGET).$(DEB_VERSION) debian/pkg/usr/lib/$(TARGET).1
+	cp $(TARGET) debian/pkg/usr/lib/$(TARGET).$(LIB_VERSION)
+	ln -sf $(TARGET).$(LIB_VERSION) debian/pkg/usr/lib/$(TARGET).1
 	ln -sf $(TARGET).1 debian/pkg/usr/lib/$(TARGET)
 	cp $(INCLUDE_DIR)/lasx_emu.h debian/pkg/usr/include/
 	cp debian/copyright debian/pkg/usr/share/doc/$(TARGET:.so=)/copyright
-	cp debian/changelog debian/pkg/usr/share/doc/$(TARGET:.so=)/changelog
+	sed '1s/([^)]*)/($(DEB_VERSION))/' debian/changelog \
+		> debian/pkg/usr/share/doc/$(TARGET:.so=)/changelog
 	gzip -9 -n debian/pkg/usr/share/doc/$(TARGET:.so=)/changelog
 	echo "Package: $(TARGET:.so=)" > debian/pkg/DEBIAN/control
 	echo "Version: $(DEB_VERSION)" >> debian/pkg/DEBIAN/control
@@ -502,14 +545,15 @@ deb: $(TARGET)
 	@echo "Package: $(DEB_PKG)"
 
 # On-demand kernel module & DKMS packaging targets
+# CC/AS/WORLD_CFLAGS are passed down so kmod builds match the library world
 kmod-rt:
-	$(MAKE) -C kmod/rt
+	$(MAKE) -C kmod/rt CC='$(CC)' AS='$(AS)' WORLD_CFLAGS='$(WORLD_CFLAGS)'
 
 kmod: kmod-rt
-	$(MAKE) -C kmod modules
+	$(MAKE) -C kmod modules CC='$(CC)' AS='$(AS)' WORLD_CFLAGS='$(WORLD_CFLAGS)'
 
 kmod-tests:
-	$(MAKE) -C kmod/tests
+	$(MAKE) -C kmod/tests CC='$(CC)' AS='$(AS)' WORLD_CFLAGS='$(WORLD_CFLAGS)'
 
 deb-dkms: kmod-rt
 	rm -rf debian/pkg-dkms
@@ -525,22 +569,47 @@ deb-dkms: kmod-rt
 		debian/pkg-dkms/$(DKMS_SRC_SUBDIR)/
 	cp kmod/lasx2lsx.service debian/pkg-dkms/usr/lib/systemd/system/
 	cp debian/copyright debian/pkg-dkms/usr/share/doc/liblasx2lsx-dkms/copyright
-	cp debian/changelog debian/pkg-dkms/usr/share/doc/liblasx2lsx-dkms/changelog
+	sed '1s/([^)]*)/($(DEB_VERSION))/' debian/changelog \
+		> debian/pkg-dkms/usr/share/doc/liblasx2lsx-dkms/changelog
 	gzip -9 -n debian/pkg-dkms/usr/share/doc/liblasx2lsx-dkms/changelog
 	echo "Package: liblasx2lsx-dkms" > debian/pkg-dkms/DEBIAN/control
 	echo "Version: $(DEB_VERSION)" >> debian/pkg-dkms/DEBIAN/control
-	echo "Architecture: all" >> debian/pkg-dkms/DEBIAN/control
+	echo "Architecture: $(DEB_ARCH)" >> debian/pkg-dkms/DEBIAN/control
 	awk '/^(Maintainer|Priority):/ && !pkg {print} /^Package: liblasx2lsx-dkms/{pkg=1; next} pkg && /^(Section|Depends):/{print} pkg && /^Description:/{desc=1; print; next} pkg && desc && /^ /{print; next} pkg && !/^ /{desc=0}' debian/control >> debian/pkg-dkms/DEBIAN/control
 	sed 's/@PACKAGE_VERSION@/$(DEB_VERSION)/g' kmod/debian.postinst.in \
 		> debian/pkg-dkms/DEBIAN/postinst
 	sed 's/@PACKAGE_VERSION@/$(DEB_VERSION)/g' kmod/debian.prerm.in \
 		> debian/pkg-dkms/DEBIAN/prerm
 	chmod 0755 debian/pkg-dkms/DEBIAN/postinst debian/pkg-dkms/DEBIAN/prerm
+	echo "$(if $(filter loong64,$(DEB_ARCH)),new,old)" > debian/pkg-dkms/$(DKMS_SRC_SUBDIR)/world
 	dpkg-deb --root-owner-group --build -Zxz debian/pkg-dkms $(DEB_DKMS_PKG)
 	rm -rf debian/pkg-dkms
 	@echo "Package: $(DEB_DKMS_PKG)"
 
-# Cross-compilation for LoongArch (use: make cross CROSS_COMPILE=loongarch64-unknown-linux-gnu-)
+# 交叉目标：先 clean 再构建，天然避免混世界产物
+# 旧世界工具链（loongnix gcc8）缺失时，由 $(GCC8_CC) 依赖目标自动下载。
+deb-new:
+	$(MAKE) clean
+	$(MAKE) CC='$(NEW_CC)' AS='$(NEW_AS)' WORLD_CFLAGS='$(NEW_WCFLAGS)' DEB_ARCH=loong64 deb
+
+deb-old: $(GCC8_CC)
+	$(MAKE) clean
+	$(MAKE) CC='$(GCC8_CC)' AS='$(GCC8_AS)' WORLD_CFLAGS= DEB_ARCH=loongarch64 deb
+
+deb-dkms-new:
+	$(MAKE) clean
+	$(MAKE) CC='$(NEW_CC)' AS='$(NEW_AS)' WORLD_CFLAGS='$(NEW_WCFLAGS)' DEB_ARCH=loong64 deb-dkms
+
+deb-dkms-old: $(GCC8_CC)
+	$(MAKE) clean
+	$(MAKE) CC='$(GCC8_CC)' AS='$(GCC8_AS)' WORLD_CFLAGS= DEB_ARCH=loongarch64 deb-dkms
+
+# Print the package version actually used for the .deb filenames/control field
+deb-version:
+	@echo $(DEB_VERSION)
+
+# Deprecated: kept for compatibility. Prefer the deb-new/deb-old targets,
+# which auto-select the matching cross toolchain.
 cross: CC = $(CROSS_COMPILE)gcc
 cross: all
 
@@ -701,7 +770,7 @@ test-usedef-batch: $(TARGET)
 # Code coverage (gcov/lcov)
 # ============================================================================
 COVERAGE_DIR = coverage
-GCOV_TOOL = loongarch64-unknown-linux-gnu-gcov
+GCOV_TOOL ?= $(patsubst %gcc,%gcov,$(CC))
 LCOV = lcov
 GENHTML = genhtml
 COV_CFLAGS = -fprofile-arcs -ftest-coverage -O0 -g
@@ -741,4 +810,4 @@ coverage: clean-coverage
 	@echo "=== Generating coverage report ==="
 	$(MAKE) coverage-report
 
-.PHONY: all release debug profile cross clean clean-all deb deb-dkms kmod-rt kmod kmod-tests test test-native test-loop test-block build-random-tests test-single test-single-native test-random-compare test-boundary test-verbose verify-coverage gen_boundary boundary-data unittest-loop test-usedef-batch coverage clean-coverage coverage-report
+.PHONY: all release debug profile cross clean clean-all deb deb-new deb-old deb-dkms deb-dkms-new deb-dkms-old deb-version kmod-rt kmod kmod-tests test test-native test-loop test-block build-random-tests test-single test-single-native test-random-compare test-boundary test-verbose verify-coverage gen_boundary boundary-data unittest-loop test-usedef-batch coverage clean-coverage coverage-report

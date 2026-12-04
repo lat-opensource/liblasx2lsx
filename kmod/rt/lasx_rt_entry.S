@@ -2,13 +2,8 @@
 #define __ASSEMBLY__
 #include "../lasx_kproto.h"
 
-/* LBT instruction encodings:
- *   movgr2scr $scrN, $rj : 0x00000800 | ((rj & 0x1f) << 5) | (scrN & 3)
- *   jiscr0 0             : 0x48000200
- */
-#define INSN_MOVGR2SCR0_T0   (0x00000800 | (12 << 5) | 0)
-#define INSN_MOVGR2SCR2_T0   (0x00000800 | (12 << 5) | 2)
-#define INSN_JISCR0_0        0x48000200
+/* LBT/FCSR instructions are emitted as raw words (see INSN_* in
+ * ../lasx_kproto.h): old-world binutils lacks the mnemonics. */
 
     .section .bss
     .align 3
@@ -68,7 +63,7 @@ lasx_rt_trap_entry:
     st.d    $t0,   $a0, TF_OFF_GPR + 4 * 8
 
     /* 2. Save FCSR0 and FCC0..FCC7 (packed 1 byte per fcc, matching sigcontext) */
-    movfcsr2gr $t0, $fcsr0
+    .word   INSN_MOVFCSR2GR_FCSR0_T0
     st.w    $t0,   $a0, TF_OFF_FCSR
 
     movcf2gr $t0,  $fcc0
@@ -236,7 +231,7 @@ lasx_rt_trap_entry:
     movgr2cf $fcc7, $t1
 
     ld.w    $t0,   $a0, TF_OFF_FCSR
-    movgr2fcsr $fcsr0, $t0
+    .word   INSN_MOVGR2FCSR_FCSR0_T0
 
     /* 8. Put resume target tf->orig_pc into $scr0 */
     ld.d    $t0,   $a0, TF_OFF_ORIG_PC

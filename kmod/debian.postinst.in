@@ -6,6 +6,17 @@ DKMS_VER="@PACKAGE_VERSION@"
 
 case "$1" in
     configure)
+        # 安装期世界核对：包内 world 标记必须与当前机器一致（e_flags bit6）
+        PKG_WORLD="$(cat /usr/src/lasx2lsx-@PACKAGE_VERSION@/world 2>/dev/null || true)"
+        HOST_BYTE="$(od -An -tx1 -j48 -N1 /bin/sh 2>/dev/null | tr -d ' \n')"
+        if [ -n "$HOST_BYTE" ] && [ -n "$PKG_WORLD" ]; then
+            if [ $((0x$HOST_BYTE & 0x40)) -ne 0 ]; then HOST_WORLD=new; else HOST_WORLD=old; fi
+            if [ "$PKG_WORLD" != "$HOST_WORLD" ]; then
+                echo "liblasx2lsx-dkms: 本包为 $PKG_WORLD 世界，当前机器为 $HOST_WORLD 世界，拒绝安装。" >&2
+                exit 1
+            fi
+        fi
+
         unset ARCH
         if command -v dkms >/dev/null 2>&1; then
             if ! dkms status -m "$DKMS_NAME" -v "$DKMS_VER" 2>/dev/null | grep -q "$DKMS_NAME"; then

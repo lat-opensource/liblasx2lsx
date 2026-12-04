@@ -60,13 +60,44 @@ If you only need to use the library (no building), grab a pre-built `.so` — no
 
 ```bash
 make          # Build userspace libraries: liblasx2lsx.so + debug + profile
-make deb      # Build userspace package liblasx2lsx_1.0.0_loongarch64.deb
-make deb-dkms # Build on-demand DKMS package liblasx2lsx-dkms_1.0.0_all.deb
+make deb      # Build userspace package liblasx2lsx_1.0.0+<YYYYMMDD>.git<gitshort>_<arch>.deb
+make deb-dkms # Build on-demand DKMS package liblasx2lsx-dkms_1.0.0+<YYYYMMDD>.git<gitshort>_<arch>.deb
+make deb-version # Print the current package version (e.g. 1.0.0+20261202.git58f93ea)
 make kmod     # Build kmod/lasx2lsx.ko directly against the running LoongArch kernel
+make deb-new  # new-world package (loong64, cross build)
+make deb-old  # old-world package (loongarch64, cross build; fetches loongnix gcc8 once)
+make deb-dkms-new / deb-dkms-old  # same for the DKMS package
 make clean    # Clean build artifacts
 make debug    # Debug build only (liblasx2lsx_dbg.so)
 make profile  # Profile build (liblasx2lsx_profile.so)
 ```
+
+The package version looks like `1.0.0+20261202.git58f93ea`: the build date and the commit short hash follow `1.0.0` (with `.dirty` for a modified tree) and are visible in `dpkg -l`. The installed library keeps the fixed name `liblasx2lsx.so.1.0.0`.
+
+### CI Builds
+
+`.github/workflows/build-dkms-deb.yml` builds both DKMS packages inside a `debian:trixie` container (triggered by a `v*` tag push or `workflow_dispatch`):
+- Artifacts are `liblasx2lsx-dkms_*_loong64.deb` (new world) and `liblasx2lsx-dkms_*_loongarch64.deb` (old world); they are always uploaded as artifacts and additionally attached to the matching GitHub Release on a tag.
+- The cross GCC version is not pinned: `tools/cross_toolchain.sh` probes it (its `gcc`/`as` modes pick the newest installed one, CI's `apt` mode probes gcc-15 → 14 → 13), with `gcc-14-...` only as a fallback.
+
+### Old/New World Builds
+
+LoongArch has two ABI worlds, distinguished only by the ELF `e_flags` (`uname -m`
+is identical on both). `make` / `make deb` / `make deb-dkms` use the **current
+machine's** compiler by default; use the explicit targets to cross-build the
+other world (each one runs `make clean` first, so artifacts never mix):
+
+```bash
+make deb-new  / make deb-dkms-new   # new world: *_loong64.deb
+make deb-old  / make deb-dkms-old   # old world: *_loongarch64.deb (fetches loongnix gcc8 once)
+```
+
+The `liblasx2lsx-dkms` package ships a `world` marker and its postinst refuses to
+install when the world does not match the machine.
+
+The new-world cross compiler is picked by `tools/cross_toolchain.sh` (newest
+installed version, falling back to `loongarch64-linux-gnu-gcc-14`); override with
+`make NEW_CC=... deb-new`.
 
 LoongArch hosts use native `gcc`.
 
@@ -144,7 +175,7 @@ The module calculates exception entries from `EENTRY` and `ECFG.VS`, saves their
 ```bash
 # Build and install the DKMS package (builds for the running kernel and auto-loads at boot)
 make deb-dkms
-sudo dpkg -i liblasx2lsx-dkms_1.0.0_all.deb
+sudo dpkg -i liblasx2lsx-dkms_1.0.0+<YYYYMMDD>.git<gitshort>_all.deb
 
 # Run any LASX binary directly without LD_PRELOAD:
 ./your_lasx_binary

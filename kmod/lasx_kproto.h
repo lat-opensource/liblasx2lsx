@@ -7,6 +7,23 @@
 #define LASX_TRAP_LASX_INSN 1
 #define LASX_TRAP_LBT_INIT 2
 
+/* Raw instruction encodings shared by assembly and freestanding C.
+ * Old-world binutils (e.g. Kylin V10 / binutils 2.31) lacks the movfcsr2gr,
+ * movgr2fcsr and movgr2scr mnemonics, so these are emitted as raw words.
+ * Encodings are identical in both worlds (same silicon ISA) and verified
+ * against new-world gas output:
+ *   movgr2scr  $scrN, $rj   : 0x00000800 | ((rj & 0x1f) << 5) | (scrN & 3)
+ *   movfcsr2gr $rd, $fcsrN  : 0x0114c800 | ((N & 0x1f) << 5) | (rd & 0x1f)
+ *   movgr2fcsr $fcsrN, $rj  : 0x0114c000 | ((rj & 0x1f) << 5) | (N & 0x1f)
+ *   jiscr0 0                : 0x48000200
+ */
+#define INSN_MOVGR2SCR0_T0 (0x00000800 | (12 << 5) | 0) /* movgr2scr $scr0, $t0 */
+#define INSN_MOVGR2SCR0_R0 (0x00000800 | (0 << 5) | 0)  /* movgr2scr $scr0, $r0 */
+#define INSN_MOVGR2SCR2_T0 (0x00000800 | (12 << 5) | 2) /* movgr2scr $scr2, $t0 */
+#define INSN_MOVFCSR2GR_FCSR0_T0 (0x0114c800 | (0 << 5) | 12) /* movfcsr2gr $t0, $fcsr0 */
+#define INSN_MOVGR2FCSR_FCSR0_T0 (0x0114c000 | (12 << 5) | 0) /* movgr2fcsr $fcsr0, $t0 */
+#define INSN_JISCR0_0 0x48000200
+
 /* in_rt state values (no 'U' suffix so GNU as accepts them in li.w) */
 #define LASX_IN_RT_NONE 0
 #define LASX_IN_RT_ACTIVE 1
